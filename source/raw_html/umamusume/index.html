@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Umamusume TP Countdown</title>
+  <meta name="description" content="Minimal Umamusume Toughness Points (TP) stamina recovery countdown." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;1,800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("umamusume_tp_theme_v1");
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          saved === "dark" || saved === "light" ? saved : (prefersDark ? "dark" : "light");
+      } catch (_e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="page-wrap">
+    <section class="stamina-card" aria-label="Umamusume TP Countdown">
+      <header class="card-top">
+        <div class="title-group">
+          <h1>Umamusume TP Countdown</h1>
+          <span class="rate-tag">+1 TP / 10:00</span>
+        </div>
+        <button id="theme-toggle-btn" class="theme-btn" type="button" aria-label="Toggle color theme">
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span id="theme-toggle-label">Light</span>
+        </button>
+      </header>
+
+      <!-- Authentic In-Game TP HUD Bar -->
+      <div class="uma-hud" aria-live="polite">
+        <div class="hud-header-row">
+          <div class="hud-left">
+            <span class="hud-tp-logo" aria-hidden="true">TP</span>
+            <span id="hud-next-timer" class="hud-next-timer is-full">FULL</span>
+          </div>
+          <span id="hud-tp-fraction" class="hud-tp-fraction">100/100</span>
+        </div>
+
+        <div
+          id="tp-bar-track"
+          class="hud-bar-track"
+          role="progressbar"
+          aria-label="TP Stamina"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="100"
+        >
+          <div id="tp-bar-fill" class="hud-bar-fill" style="width: 100%"></div>
+        </div>
+
+        <div class="subcycle-hairline" aria-hidden="true">
+          <div id="subcycle-fill" class="subcycle-fill" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <!-- Full Recovery Countdown Readout -->
+      <div class="countdown-well">
+        <span class="well-label">TIME UNTIL FULL (100/100)</span>
+        <div id="full-countdown" class="full-countdown is-full" aria-live="off">00:00:00</div>
+        <div id="full-eta" class="full-eta">Stamina is full (100/100 TP)</div>
+        <div id="next-tp-hint" class="next-tp-hint">Ready at 100/100 TP</div>
+      </div>
+
+      <!-- Minimal 2-Input Sync Form -->
+      <form id="stamina-form" class="sync-form" novalidate>
+        <div class="input-pair">
+          <div class="field-group">
+            <label for="tp-input">Remaining TP</label>
+            <div class="input-shell">
+              <input
+                id="tp-input"
+                class="field-input"
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="100"
+                step="1"
+                placeholder="36"
+                autocomplete="off"
+              />
+              <span class="input-suffix" aria-hidden="true">/ 100</span>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="next-tp-input">Next TP (MM:SS)</label>
+            <div class="input-shell">
+              <input
+                id="next-tp-input"
+                class="field-input"
+                type="text"
+                inputmode="numeric"
+                placeholder="2:51"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="submit-btn">Start Countdown</button>
+        <p id="form-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

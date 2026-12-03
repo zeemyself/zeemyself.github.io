@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tpGrad" x1="10" y1="14" x2="54" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD036"/>
+      <stop offset="55%" stop-color="#FF961F"/>
+      <stop offset="100%" stop-color="#F26311"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#2C2623" stroke="#FFF7E8" stroke-width="3"/>
+  <rect x="7" y="7" width="50" height="50" rx="11" stroke="#FF9B24" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="32" y="42" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-style="italic" font-weight="900" font-size="27" fill="url(#tpGrad)" stroke="#FFF7E8" stroke-width="1.5" paint-order="stroke">TP</text>
+  <rect x="13" y="47" width="38" height="6" rx="3" fill="#484650"/>
+  <rect x="14.5" y="48.5" width="23" height="3" rx="1.5" fill="url(#tpGrad)"/>
+</svg>
