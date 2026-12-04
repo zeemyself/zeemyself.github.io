@@ -46,39 +46,50 @@ self.addEventListener("fetch", (event) => {
 
   // Navigation requests: network-first with cached app shell fallback
   if (request.mode === "navigate") {
+    let cacheWrite = Promise.resolve();
+    const networkFetch = fetch(request).then((response) => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        cacheWrite = caches
+          .open(CACHE_NAME)
+          .then((cache) => cache.put("./index.html", copy))
+          .catch(() => {});
+      }
+      return response;
+    });
+
+    event.waitUntil(networkFetch.then(() => cacheWrite).catch(() => {}));
+
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
-          }
-          return response;
-        })
-        .catch(() =>
-          caches.match("./index.html").then((cached) => cached || caches.match("./"))
-        )
+      networkFetch.catch(() =>
+        caches
+          .open(CACHE_NAME)
+          .then((cache) => cache.match("./index.html").then((cached) => cached || cache.match("./")))
+      )
     );
     return;
   }
 
   // Same-origin static assets: stale-while-revalidate
   if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache.match(request).then((cached) => {
-          const networkFetch = fetch(request)
-            .then((response) => {
-              if (response && response.ok) {
-                cache.put(request, response.clone());
-              }
-              return response;
-            })
-            .catch(() => cached);
+    const cachePromise = caches.open(CACHE_NAME);
+    let cacheWrite = Promise.resolve();
+    const networkFetch = fetch(request).then((response) => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        cacheWrite = cachePromise
+          .then((cache) => cache.put(request, copy))
+          .catch(() => {});
+      }
+      return response;
+    });
 
-          return cached || networkFetch;
-        })
-      )
+    event.waitUntil(networkFetch.then(() => cacheWrite).catch(() => {}));
+
+    event.respondWith(
+      cachePromise
+        .then((cache) => cache.match(request))
+        .then((cached) => cached || networkFetch)
     );
     return;
   }
@@ -92,7 +103,10 @@ self.addEventListener("fetch", (event) => {
           return fetch(request)
             .then((response) => {
               if (response && (response.ok || response.type === "opaque")) {
-                cache.put(request, response.clone());
+                return cache
+                  .put(request, response.clone())
+                  .catch(() => {})
+                  .then(() => response);
               }
               return response;
             })
