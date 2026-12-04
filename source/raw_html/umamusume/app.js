@@ -6,6 +6,10 @@
   var MS_PER_TP = SECONDS_PER_TP * 1000;
   var STORAGE_KEY = "umamusume_tp_timer_v2";
   var THEME_KEY = "umamusume_tp_theme_v1";
+  var THEME_COLORS = {
+    light: "#f8f2e8",
+    dark: "#161418",
+  };
 
   function createDefaultState() {
     return {
@@ -232,6 +236,7 @@
       var state = loadState();
 
       var els = {
+        themeColorMeta: document.getElementById("theme-color-meta"),
         themeToggleBtn: document.getElementById("theme-toggle-btn"),
         themeToggleLabel: document.getElementById("theme-toggle-label"),
         hudNextTimer: document.getElementById("hud-next-timer"),
@@ -257,6 +262,12 @@
 
       function updateThemeLabel() {
         var isDark = document.documentElement.dataset.theme === "dark";
+        if (els.themeColorMeta) {
+          els.themeColorMeta.setAttribute(
+            "content",
+            isDark ? THEME_COLORS.dark : THEME_COLORS.light
+          );
+        }
         if (els.themeToggleLabel) {
           els.themeToggleLabel.textContent = isDark ? "Dark" : "Light";
         }
@@ -398,6 +409,27 @@
           render(Date.now());
         }
       });
+
+      root.addEventListener("pageshow", function () {
+        render(Date.now());
+      });
+
+      root.addEventListener("focus", function () {
+        render(Date.now());
+      });
+
+      if (root.navigator && "serviceWorker" in root.navigator) {
+        var registerSw = function () {
+          root.navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(function () {
+            // Ignore registration failures (e.g. file:// or private browsing restrictions)
+          });
+        };
+        if (document.readyState === "complete") {
+          registerSw();
+        } else {
+          root.addEventListener("load", registerSw);
+        }
+      }
 
       var startNow = Date.now();
       var initialDerived = deriveState(state, startNow);
