@@ -1,0 +1,4 @@
+[submodule "submodules/couple"]
+	path = submodules/couple
+	url = https://github.com/zeemyself/Couple.git
+	branch = master
