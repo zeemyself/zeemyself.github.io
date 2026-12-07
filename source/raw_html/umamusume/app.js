@@ -413,6 +413,7 @@
       var ntfyUiStatus = "idle"; // "idle" | "scheduling" | "canceling" | "error"
       var ntfyErrorText = "";
       var ntfyRequestSeq = 0;
+      var inFlightSchedulePromises = [];
       var shortDelayTimerId = null;
       var testInFlight = false;
 
@@ -444,6 +445,28 @@
           root.clearTimeout(shortDelayTimerId);
           shortDelayTimerId = null;
         }
+      }
+
+      function trackScheduleRequest(promise) {
+        var settled = promise.then(
+          function () {},
+          function () {}
+        );
+        inFlightSchedulePromises.push(settled);
+        settled.then(function () {
+          var idx = inFlightSchedulePromises.indexOf(settled);
+          if (idx !== -1) {
+            inFlightSchedulePromises.splice(idx, 1);
+          }
+        });
+        return promise;
+      }
+
+      function waitForInFlightSchedules() {
+        if (inFlightSchedulePromises.length === 0) {
+          return Promise.resolve();
+        }
+        return Promise.all(inFlightSchedulePromises.slice());
       }
 
       function sendNtfyFetch(req) {
@@ -528,10 +551,12 @@
 
       function cancelScheduledNtfyAlert(reasonFeedback) {
         clearShortDelayTimer();
+        var mySeq = ++ntfyRequestSeq;
         if (!ntfyConfig.configured) return Promise.resolve(false);
         var hadScheduled =
           Number.isFinite(ntfyState.scheduledFullAtMs) && ntfyState.scheduledFullAtMs > Date.now();
-        if (!hadScheduled) {
+        var hasInFlightSchedule = inFlightSchedulePromises.length > 0;
+        if (!hadScheduled && !hasInFlightSchedule) {
           if (ntfyState.scheduledFullAtMs !== null) {
             ntfyState.scheduledFullAtMs = null;
             saveNtfyState(ntfyState);
@@ -542,24 +567,26 @@
           return Promise.resolve(false);
         }
 
-        var mySeq = ++ntfyRequestSeq;
         ntfyUiStatus = "canceling";
         ntfyErrorText = "";
         updateNotifyUi(deriveState(state, Date.now()), Date.now());
 
-        return sendNtfyFetch(buildNtfyCancelRequest(ntfyConfig))
+        return waitForInFlightSchedules()
           .then(function () {
             if (mySeq !== ntfyRequestSeq) return false;
-            ntfyState.scheduledFullAtMs = null;
-            saveNtfyState(ntfyState);
-            ntfyUiStatus = "idle";
-            ntfyErrorText = "";
-            var nowMs = Date.now();
-            updateNotifyUi(deriveState(state, nowMs), nowMs);
-            if (reasonFeedback) {
-              setFeedback(reasonFeedback, false);
-            }
-            return true;
+            return sendNtfyFetch(buildNtfyCancelRequest(ntfyConfig)).then(function () {
+              if (mySeq !== ntfyRequestSeq) return false;
+              ntfyState.scheduledFullAtMs = null;
+              saveNtfyState(ntfyState);
+              ntfyUiStatus = "idle";
+              ntfyErrorText = "";
+              var nowMs = Date.now();
+              updateNotifyUi(deriveState(state, nowMs), nowMs);
+              if (reasonFeedback) {
+                setFeedback(reasonFeedback, false);
+              }
+              return true;
+            });
           })
           .catch(function () {
             if (mySeq !== ntfyRequestSeq) return false;
@@ -585,7 +612,9 @@
 
         if (req.mode === "short-delay") {
           var hadServerScheduled =
-            Number.isFinite(ntfyState.scheduledFullAtMs) && ntfyState.scheduledFullAtMs > nowMs;
+            (Number.isFinite(ntfyState.scheduledFullAtMs) && ntfyState.scheduledFullAtMs > nowMs) ||
+            inFlightSchedulePromises.length > 0;
+          var pendingBeforeShort = waitForInFlightSchedules();
           ntfyState.scheduledFullAtMs = fullAtMs;
           saveNtfyState(ntfyState);
           ntfyUiStatus = "idle";
@@ -593,7 +622,12 @@
           updateNotifyUi(deriveState(state, nowMs), nowMs);
 
           if (hadServerScheduled) {
-            sendNtfyFetch(buildNtfyCancelRequest(ntfyConfig)).catch(function () {});
+            pendingBeforeShort
+              .then(function () {
+                if (mySeq !== ntfyRequestSeq) return;
+                return sendNtfyFetch(buildNtfyCancelRequest(ntfyConfig));
+              })
+              .catch(function () {});
           }
 
           shortDelayTimerId = root.setTimeout(function () {
@@ -628,9 +662,15 @@
         ntfyErrorText = "";
         updateNotifyUi(deriveState(state, nowMs), nowMs);
 
-        return sendNtfyFetch(req)
-          .then(function () {
-            if (mySeq !== ntfyRequestSeq) return false;
+        var schedulePromise = waitForInFlightSchedules().then(function () {
+          if (mySeq !== ntfyRequestSeq) return null;
+          return sendNtfyFetch(req);
+        });
+        trackScheduleRequest(schedulePromise);
+
+        return schedulePromise
+          .then(function (response) {
+            if (!response || mySeq !== ntfyRequestSeq) return false;
             ntfyState.scheduledFullAtMs = fullAtMs;
             saveNtfyState(ntfyState);
             ntfyUiStatus = "idle";
@@ -855,6 +895,7 @@
       root.addEventListener("storage", function (e) {
         if (e.key === STORAGE_KEY) {
           clearShortDelayTimer();
+          ntfyRequestSeq++;
           state = loadState();
           var nowMs = Date.now();
           var derived = deriveState(state, nowMs);
@@ -862,6 +903,7 @@
           render(nowMs);
         } else if (e.key === NTFY_STATE_KEY) {
           clearShortDelayTimer();
+          ntfyRequestSeq++;
           ntfyState = loadNtfyState();
           ntfyUiStatus = "idle";
           ntfyErrorText = "";
