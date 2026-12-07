@@ -6,6 +6,11 @@
   var MS_PER_TP = SECONDS_PER_TP * 1000;
   var STORAGE_KEY = "umamusume_tp_timer_v2";
   var THEME_KEY = "umamusume_tp_theme_v1";
+  var NTFY_STATE_KEY = "umamusume_tp_ntfy_v1";
+  var NTFY_DEFAULT_SERVER = "https://ntfy.sh";
+  var NTFY_SEQUENCE_ID = "uma-tp-full";
+  var NTFY_TEST_SEQUENCE_ID = "uma-tp-test";
+  var NTFY_MIN_DELAY_SEC = 10;
   var THEME_COLORS = {
     light: "#f8f2e8",
     dark: "#161418",
@@ -186,11 +191,151 @@
     return "Full " + dayLabel + " at " + hhmm24 + " (" + hhmm12 + ")";
   }
 
+  function formatClockShort(etaMs, nowMs) {
+    var target = new Date(etaMs);
+    var now = new Date(nowMs);
+    var hhmm24 = pad2(target.getHours()) + ":" + pad2(target.getMinutes());
+    var dayLabel = isSameLocalDay(target, now) ? "Today" : "Tomorrow";
+    return dayLabel + " at " + hhmm24;
+  }
+
+  function sanitizeNtfyConfig(raw) {
+    var cfg = raw && typeof raw === "object" ? raw : {};
+    var rawTopicVal = cfg.ntfyTopic !== undefined ? cfg.ntfyTopic : cfg.topic;
+    var rawTopic = String(rawTopicVal === undefined || rawTopicVal === null ? "" : rawTopicVal).trim();
+    var topic = rawTopic && !/[/?#\s]/.test(rawTopic) ? rawTopic : "";
+    var rawServerVal = cfg.ntfyServer !== undefined ? cfg.ntfyServer : cfg.server;
+    var rawServer = String(
+      rawServerVal === undefined || rawServerVal === null ? NTFY_DEFAULT_SERVER : rawServerVal
+    ).trim();
+    var server = (rawServer || NTFY_DEFAULT_SERVER).replace(/\/+$/, "");
+    return {
+      topic: topic,
+      server: server,
+      configured: Boolean(topic),
+    };
+  }
+
+  function createDefaultNtfyState() {
+    return {
+      enabled: true,
+      scheduledFullAtMs: null,
+    };
+  }
+
+  function sanitizeNtfyState(raw) {
+    if (!raw || typeof raw !== "object") return createDefaultNtfyState();
+    return {
+      enabled: raw.enabled !== false,
+      scheduledFullAtMs: Number.isFinite(raw.scheduledFullAtMs) ? raw.scheduledFullAtMs : null,
+    };
+  }
+
+  function isPublicHttpsUrl(urlStr) {
+    if (!urlStr) return false;
+    try {
+      var parsed = new URL(urlStr);
+      if (parsed.protocol !== "https:") return false;
+      var host = parsed.hostname.toLowerCase();
+      return host !== "localhost" && host !== "127.0.0.1" && host !== "::1" && host !== "[::1]";
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function buildNtfyMetaHeaders(pageUrl) {
+    var headers = {};
+    if (isPublicHttpsUrl(pageUrl)) {
+      try {
+        headers.Click = new URL("./", pageUrl).href;
+        headers.Icon = new URL("./icons/icon-192.png", pageUrl).href;
+      } catch (_err) {
+        // Ignore URL construction failures
+      }
+    }
+    return headers;
+  }
+
+  function buildNtfyFullRequest(config, fullAtMs, nowMs, pageUrl) {
+    var cfg = sanitizeNtfyConfig(config);
+    var url = cfg.server + "/" + encodeURIComponent(cfg.topic);
+    var meta = buildNtfyMetaHeaders(pageUrl);
+    var headers = {
+      Title: "Umamusume TP Full (100/100)",
+      "Sequence-ID": NTFY_SEQUENCE_ID,
+    };
+    if (meta.Click) headers.Click = meta.Click;
+    if (meta.Icon) headers.Icon = meta.Icon;
+
+    var body = "Your Toughness Points are fully recovered. Ready to train!";
+    var remainingMs = Math.max(0, fullAtMs - nowMs);
+    var remainingSec = Math.ceil(remainingMs / 1000);
+
+    if (remainingSec >= NTFY_MIN_DELAY_SEC) {
+      var minUnixSec = Math.ceil(nowMs / 1000) + NTFY_MIN_DELAY_SEC;
+      var targetUnixSec = Math.max(Math.ceil(fullAtMs / 1000), minUnixSec);
+      headers.Delay = String(targetUnixSec);
+      return {
+        mode: "scheduled",
+        delayMs: remainingMs,
+        url: url,
+        method: "POST",
+        headers: headers,
+        body: body,
+      };
+    }
+
+    return {
+      mode: "short-delay",
+      delayMs: remainingMs,
+      url: url,
+      method: "POST",
+      headers: headers,
+      body: body,
+    };
+  }
+
+  function buildNtfyCancelRequest(config) {
+    var cfg = sanitizeNtfyConfig(config);
+    return {
+      url:
+        cfg.server +
+        "/" +
+        encodeURIComponent(cfg.topic) +
+        "/" +
+        encodeURIComponent(NTFY_SEQUENCE_ID),
+      method: "DELETE",
+    };
+  }
+
+  function buildNtfyTestRequest(config, pageUrl) {
+    var cfg = sanitizeNtfyConfig(config);
+    var meta = buildNtfyMetaHeaders(pageUrl);
+    var headers = {
+      Title: "Umamusume TP Test",
+      "Sequence-ID": NTFY_TEST_SEQUENCE_ID,
+    };
+    if (meta.Click) headers.Click = meta.Click;
+    if (meta.Icon) headers.Icon = meta.Icon;
+
+    return {
+      url: cfg.server + "/" + encodeURIComponent(cfg.topic),
+      method: "POST",
+      headers: headers,
+      body: "ntfy.sh alerts are working! You'll be notified when TP hits 100/100.",
+    };
+  }
+
   var api = {
     MAX_TP: MAX_TP,
     SECONDS_PER_TP: SECONDS_PER_TP,
     STORAGE_KEY: STORAGE_KEY,
     THEME_KEY: THEME_KEY,
+    NTFY_STATE_KEY: NTFY_STATE_KEY,
+    NTFY_DEFAULT_SERVER: NTFY_DEFAULT_SERVER,
+    NTFY_SEQUENCE_ID: NTFY_SEQUENCE_ID,
+    NTFY_TEST_SEQUENCE_ID: NTFY_TEST_SEQUENCE_ID,
+    NTFY_MIN_DELAY_SEC: NTFY_MIN_DELAY_SEC,
     createDefaultState: createDefaultState,
     sanitizeState: sanitizeState,
     parseNextTpInput: parseNextTpInput,
@@ -199,6 +344,14 @@
     formatDurationHMS: formatDurationHMS,
     formatDurationMS: formatDurationMS,
     formatClockEta: formatClockEta,
+    formatClockShort: formatClockShort,
+    sanitizeNtfyConfig: sanitizeNtfyConfig,
+    createDefaultNtfyState: createDefaultNtfyState,
+    sanitizeNtfyState: sanitizeNtfyState,
+    isPublicHttpsUrl: isPublicHttpsUrl,
+    buildNtfyFullRequest: buildNtfyFullRequest,
+    buildNtfyCancelRequest: buildNtfyCancelRequest,
+    buildNtfyTestRequest: buildNtfyTestRequest,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -233,7 +386,35 @@
         }
       }
 
+      function loadNtfyState() {
+        try {
+          var raw = root.localStorage.getItem(NTFY_STATE_KEY);
+          if (!raw) return createDefaultNtfyState();
+          return sanitizeNtfyState(JSON.parse(raw));
+        } catch (_err) {
+          return createDefaultNtfyState();
+        }
+      }
+
+      function saveNtfyState(nextNtfyState) {
+        try {
+          root.localStorage.setItem(
+            NTFY_STATE_KEY,
+            JSON.stringify(sanitizeNtfyState(nextNtfyState))
+          );
+        } catch (_err) {
+          // Ignore storage unavailability
+        }
+      }
+
       var state = loadState();
+      var ntfyConfig = sanitizeNtfyConfig(root.UMA_TP_CONFIG);
+      var ntfyState = loadNtfyState();
+      var ntfyUiStatus = "idle"; // "idle" | "scheduling" | "canceling" | "error"
+      var ntfyErrorText = "";
+      var ntfyRequestSeq = 0;
+      var shortDelayTimerId = null;
+      var testInFlight = false;
 
       var els = {
         themeColorMeta: document.getElementById("theme-color-meta"),
@@ -251,7 +432,226 @@
         tpInput: document.getElementById("tp-input"),
         nextTpInput: document.getElementById("next-tp-input"),
         feedback: document.getElementById("form-feedback"),
+        notifyStrip: document.getElementById("notify-strip"),
+        notifyStatus: document.getElementById("notify-status"),
+        notifyToggleBtn: document.getElementById("notify-toggle-btn"),
+        notifyToggleLabel: document.getElementById("notify-toggle-label"),
+        notifyTestBtn: document.getElementById("notify-test-btn"),
       };
+
+      function clearShortDelayTimer() {
+        if (shortDelayTimerId !== null) {
+          root.clearTimeout(shortDelayTimerId);
+          shortDelayTimerId = null;
+        }
+      }
+
+      function sendNtfyFetch(req) {
+        if (typeof root.fetch !== "function") {
+          return Promise.reject(new Error("Fetch API unavailable"));
+        }
+        var fetchInit = {
+          method: req.method,
+          mode: "cors",
+        };
+        if (req.headers) fetchInit.headers = req.headers;
+        if (req.body !== undefined) fetchInit.body = req.body;
+        return root.fetch(req.url, fetchInit).then(function (response) {
+          if (!response.ok && !(req.method === "DELETE" && response.status === 404)) {
+            throw new Error("ntfy HTTP " + response.status);
+          }
+          return response;
+        });
+      }
+
+      function updateNotifyUi(derived, nowMs) {
+        if (!els.notifyStrip || !els.notifyToggleBtn || !els.notifyToggleLabel || !els.notifyStatus) {
+          return;
+        }
+
+        var configured = ntfyConfig.configured;
+        var isOn = configured && ntfyState.enabled;
+        var hasError = isOn && ntfyUiStatus === "error";
+        var statusText = "Schedules push alert on Start Countdown";
+        var toggleLabel = "Off";
+        var isDisabled = !configured;
+
+        if (!configured) {
+          statusText = "Set UMAMUSUME_NTFY_TOPIC in CI to enable";
+          toggleLabel = "Unset";
+        } else if (!ntfyState.enabled) {
+          toggleLabel = "Off";
+          if (ntfyUiStatus === "canceling") {
+            statusText = "Canceling scheduled alert...";
+          } else {
+            statusText = "Paused · toggle on to schedule push alerts";
+          }
+        } else {
+          toggleLabel = "On";
+          if (ntfyUiStatus === "scheduling") {
+            statusText = "Scheduling push via ntfy.sh...";
+          } else if (ntfyUiStatus === "canceling") {
+            statusText = "Canceling scheduled alert...";
+          } else if (ntfyUiStatus === "error") {
+            statusText = ntfyErrorText || "Could not reach ntfy.sh — tap Start to retry";
+          } else if (
+            derived &&
+            !derived.isCapped &&
+            Number.isFinite(ntfyState.scheduledFullAtMs) &&
+            ntfyState.scheduledFullAtMs > nowMs
+          ) {
+            statusText = "Scheduled · " + formatClockShort(ntfyState.scheduledFullAtMs, nowMs) + " via ntfy.sh";
+          } else if (derived && !derived.isCapped && Number.isFinite(derived.fullAtMs)) {
+            statusText = "Press Start Countdown to schedule via ntfy.sh";
+          } else {
+            statusText = "Ready · schedules push on Start Countdown";
+          }
+        }
+
+        els.notifyStrip.classList.toggle("is-on", isOn && !hasError);
+        els.notifyStrip.classList.toggle("is-error", hasError);
+        els.notifyToggleBtn.classList.toggle("is-on", isOn);
+        els.notifyToggleBtn.disabled = isDisabled;
+        els.notifyToggleBtn.setAttribute("aria-checked", isOn ? "true" : "false");
+
+        if (els.notifyToggleLabel.textContent !== toggleLabel) {
+          els.notifyToggleLabel.textContent = toggleLabel;
+        }
+        if (els.notifyStatus.textContent !== statusText) {
+          els.notifyStatus.textContent = statusText;
+        }
+        if (els.notifyTestBtn) {
+          els.notifyTestBtn.hidden = !isOn;
+          els.notifyTestBtn.disabled = testInFlight;
+        }
+      }
+
+      function cancelScheduledNtfyAlert(reasonFeedback) {
+        clearShortDelayTimer();
+        if (!ntfyConfig.configured) return Promise.resolve(false);
+        var hadScheduled =
+          Number.isFinite(ntfyState.scheduledFullAtMs) && ntfyState.scheduledFullAtMs > Date.now();
+        if (!hadScheduled) {
+          if (ntfyState.scheduledFullAtMs !== null) {
+            ntfyState.scheduledFullAtMs = null;
+            saveNtfyState(ntfyState);
+          }
+          ntfyUiStatus = "idle";
+          ntfyErrorText = "";
+          updateNotifyUi(deriveState(state, Date.now()), Date.now());
+          return Promise.resolve(false);
+        }
+
+        var mySeq = ++ntfyRequestSeq;
+        ntfyUiStatus = "canceling";
+        ntfyErrorText = "";
+        updateNotifyUi(deriveState(state, Date.now()), Date.now());
+
+        return sendNtfyFetch(buildNtfyCancelRequest(ntfyConfig))
+          .then(function () {
+            if (mySeq !== ntfyRequestSeq) return false;
+            ntfyState.scheduledFullAtMs = null;
+            saveNtfyState(ntfyState);
+            ntfyUiStatus = "idle";
+            ntfyErrorText = "";
+            var nowMs = Date.now();
+            updateNotifyUi(deriveState(state, nowMs), nowMs);
+            if (reasonFeedback) {
+              setFeedback(reasonFeedback, false);
+            }
+            return true;
+          })
+          .catch(function () {
+            if (mySeq !== ntfyRequestSeq) return false;
+            ntfyState.scheduledFullAtMs = null;
+            saveNtfyState(ntfyState);
+            ntfyUiStatus = "idle";
+            ntfyErrorText = "";
+            var nowMs = Date.now();
+            updateNotifyUi(deriveState(state, nowMs), nowMs);
+            return false;
+          });
+      }
+
+      function scheduleNtfyAlert(fullAtMs, nowMs, baseSyncText) {
+        clearShortDelayTimer();
+        if (!ntfyConfig.configured || !ntfyState.enabled) {
+          return Promise.resolve(false);
+        }
+
+        var mySeq = ++ntfyRequestSeq;
+        var pageUrl = root.location ? root.location.href : "";
+        var req = buildNtfyFullRequest(ntfyConfig, fullAtMs, nowMs, pageUrl);
+
+        if (req.mode === "short-delay") {
+          var hadServerScheduled =
+            Number.isFinite(ntfyState.scheduledFullAtMs) && ntfyState.scheduledFullAtMs > nowMs;
+          ntfyState.scheduledFullAtMs = fullAtMs;
+          saveNtfyState(ntfyState);
+          ntfyUiStatus = "idle";
+          ntfyErrorText = "";
+          updateNotifyUi(deriveState(state, nowMs), nowMs);
+
+          if (hadServerScheduled) {
+            sendNtfyFetch(buildNtfyCancelRequest(ntfyConfig)).catch(function () {});
+          }
+
+          shortDelayTimerId = root.setTimeout(function () {
+            shortDelayTimerId = null;
+            if (mySeq !== ntfyRequestSeq || !ntfyState.enabled) return;
+            sendNtfyFetch(req)
+              .then(function () {
+                if (mySeq !== ntfyRequestSeq) return;
+                ntfyState.scheduledFullAtMs = null;
+                saveNtfyState(ntfyState);
+                ntfyUiStatus = "idle";
+                ntfyErrorText = "";
+                var doneNow = Date.now();
+                updateNotifyUi(deriveState(state, doneNow), doneNow);
+              })
+              .catch(function () {
+                if (mySeq !== ntfyRequestSeq) return;
+                ntfyUiStatus = "error";
+                ntfyErrorText = "Could not reach ntfy.sh — tap Start to retry";
+                var errNow = Date.now();
+                updateNotifyUi(deriveState(state, errNow), errNow);
+              });
+          }, req.delayMs);
+
+          if (baseSyncText) {
+            setFeedback(baseSyncText + " · ntfy alert queued", false);
+          }
+          return Promise.resolve(true);
+        }
+
+        ntfyUiStatus = "scheduling";
+        ntfyErrorText = "";
+        updateNotifyUi(deriveState(state, nowMs), nowMs);
+
+        return sendNtfyFetch(req)
+          .then(function () {
+            if (mySeq !== ntfyRequestSeq) return false;
+            ntfyState.scheduledFullAtMs = fullAtMs;
+            saveNtfyState(ntfyState);
+            ntfyUiStatus = "idle";
+            ntfyErrorText = "";
+            var doneNow = Date.now();
+            updateNotifyUi(deriveState(state, doneNow), doneNow);
+            if (baseSyncText) {
+              setFeedback(baseSyncText + " · ntfy alert scheduled", false);
+            }
+            return true;
+          })
+          .catch(function () {
+            if (mySeq !== ntfyRequestSeq) return false;
+            ntfyUiStatus = "error";
+            ntfyErrorText = "Could not reach ntfy.sh — tap Start to retry";
+            var errNow = Date.now();
+            updateNotifyUi(deriveState(state, errNow), errNow);
+            setFeedback("Synced locally · ntfy scheduling failed", true);
+            return false;
+          });
+      }
 
       function setFeedback(text, isError) {
         if (!els.feedback) return;
@@ -291,6 +691,14 @@
         if (state.mode === "regen" && derived.isCapped) {
           state = createDefaultState();
           saveState(state);
+          if (
+            shortDelayTimerId === null &&
+            Number.isFinite(ntfyState.scheduledFullAtMs) &&
+            nowMs >= ntfyState.scheduledFullAtMs
+          ) {
+            ntfyState.scheduledFullAtMs = null;
+            saveNtfyState(ntfyState);
+          }
         }
 
         if (els.hudNextTimer) {
@@ -337,6 +745,8 @@
         document.title = derived.isCapped
           ? "[100/100 FULL] Umamusume TP"
           : "[" + derived.tp + "/100 · " + formatDurationMS(derived.nextPointRemSec) + "] Umamusume TP";
+
+        updateNotifyUi(derived, nowMs);
       }
 
       if (els.themeToggleBtn) {
@@ -373,12 +783,63 @@
 
           if (derived.isCapped) {
             setFeedback("Set to 100/100 TP (Full)", false);
+            cancelScheduledNtfyAlert("Set to 100/100 TP · scheduled ntfy alert canceled");
           } else {
-            setFeedback(
-              "Synced · " + derived.tp + "/100, next in " + formatDurationMS(derived.nextPointRemSec),
-              false
-            );
+            var syncMsg =
+              "Synced · " + derived.tp + "/100, next in " + formatDurationMS(derived.nextPointRemSec);
+            setFeedback(syncMsg, false);
+            if (ntfyConfig.configured && ntfyState.enabled) {
+              scheduleNtfyAlert(state.fullAtMs, nowMs, syncMsg);
+            }
           }
+        });
+      }
+
+      if (els.notifyToggleBtn) {
+        els.notifyToggleBtn.addEventListener("click", function () {
+          if (!ntfyConfig.configured) return;
+          var nowMs = Date.now();
+          ntfyState.enabled = !ntfyState.enabled;
+          saveNtfyState(ntfyState);
+          ntfyUiStatus = "idle";
+          ntfyErrorText = "";
+
+          var derived = deriveState(state, nowMs);
+          updateNotifyUi(derived, nowMs);
+
+          if (!ntfyState.enabled) {
+            setFeedback("ntfy push alerts paused", false);
+            cancelScheduledNtfyAlert("ntfy push alerts paused · scheduled alert canceled");
+          } else if (!derived.isCapped && Number.isFinite(state.fullAtMs)) {
+            setFeedback("Scheduling ntfy alert...", false);
+            scheduleNtfyAlert(state.fullAtMs, nowMs, "ntfy alerts enabled");
+          } else {
+            setFeedback("ntfy push alerts enabled", false);
+          }
+        });
+      }
+
+      if (els.notifyTestBtn) {
+        els.notifyTestBtn.addEventListener("click", function () {
+          if (!ntfyConfig.configured || !ntfyState.enabled || testInFlight) return;
+          testInFlight = true;
+          var nowMs = Date.now();
+          updateNotifyUi(deriveState(state, nowMs), nowMs);
+
+          var pageUrl = root.location ? root.location.href : "";
+          sendNtfyFetch(buildNtfyTestRequest(ntfyConfig, pageUrl))
+            .then(function () {
+              testInFlight = false;
+              var doneNow = Date.now();
+              updateNotifyUi(deriveState(state, doneNow), doneNow);
+              setFeedback("Test push sent via ntfy.sh", false);
+            })
+            .catch(function () {
+              testInFlight = false;
+              var errNow = Date.now();
+              updateNotifyUi(deriveState(state, errNow), errNow);
+              setFeedback("Could not send test push via ntfy.sh", true);
+            });
         });
       }
 
@@ -393,11 +854,19 @@
 
       root.addEventListener("storage", function (e) {
         if (e.key === STORAGE_KEY) {
+          clearShortDelayTimer();
           state = loadState();
           var nowMs = Date.now();
           var derived = deriveState(state, nowMs);
           populateInputsFromDerived(derived);
           render(nowMs);
+        } else if (e.key === NTFY_STATE_KEY) {
+          clearShortDelayTimer();
+          ntfyState = loadNtfyState();
+          ntfyUiStatus = "idle";
+          ntfyErrorText = "";
+          var notifyNow = Date.now();
+          updateNotifyUi(deriveState(state, notifyNow), notifyNow);
         } else if (e.key === THEME_KEY && e.newValue) {
           document.documentElement.dataset.theme = e.newValue === "dark" ? "dark" : "light";
           updateThemeLabel();

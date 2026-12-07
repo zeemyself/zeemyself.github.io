@@ -59,6 +59,21 @@ jobs:
           cp -r raw_html/* public/
         working-directory: ./source
 
+      - name: Inject Umamusume ntfy config
+        env:
+          UMAMUSUME_NTFY_TOPIC: ${{ secrets.UMAMUSUME_NTFY_TOPIC }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const topic = (process.env.UMAMUSUME_NTFY_TOPIC || "").trim();
+            const content =
+              "window.UMA_TP_CONFIG = " +
+              JSON.stringify({ ntfyTopic: topic, ntfyServer: "https://ntfy.sh" }, null, 2) +
+              ";\n";
+            fs.writeFileSync("public/umamusume/config.js", content, "utf8");
+          '
+        working-directory: ./source
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v6
 
