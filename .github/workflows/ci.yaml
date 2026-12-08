@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          submodules: true
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -73,6 +74,14 @@ jobs:
             fs.writeFileSync("public/umamusume/config.js", content, "utf8");
           '
         working-directory: ./source
+
+      - name: Copy Couple game submodule
+        run: |
+          rm -rf source/public/couple
+          mkdir -p source/public/couple
+          cp -r submodules/couple/tutorial1/. source/public/couple/
+          rm -rf source/public/couple/tests source/public/couple/README.md
+          find source/public/couple -type f -name '*.psd' -delete
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v6
