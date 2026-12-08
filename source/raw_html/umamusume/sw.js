@@ -1,10 +1,11 @@
 const CACHE_PREFIX = "umamusume-tp-";
-const CACHE_NAME = CACHE_PREFIX + "v1";
+const CACHE_NAME = CACHE_PREFIX + "v2";
 
 const APP_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./config.js",
   "./app.js",
   "./favicon.svg",
   "./manifest.webmanifest",
@@ -70,8 +71,35 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin static assets: stale-while-revalidate
+  // Same-origin static assets
   if (url.origin === self.location.origin) {
+    // Runtime config: network-first so CI secret/topic rotations apply immediately
+    if (url.pathname.endsWith("/config.js")) {
+      const cachePromise = caches.open(CACHE_NAME);
+      let cacheWrite = Promise.resolve();
+      const networkFetch = fetch(request).then((response) => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          cacheWrite = cachePromise
+            .then((cache) => cache.put("./config.js", copy))
+            .catch(() => {});
+        }
+        return response;
+      });
+
+      event.waitUntil(networkFetch.then(() => cacheWrite).catch(() => {}));
+
+      event.respondWith(
+        networkFetch.catch(() =>
+          cachePromise.then((cache) =>
+            cache.match("./config.js").then((cached) => cached || cache.match(request))
+          )
+        )
+      );
+      return;
+    }
+
+    // Other same-origin static assets: stale-while-revalidate
     const cachePromise = caches.open(CACHE_NAME);
     let cacheWrite = Promise.resolve();
     const networkFetch = fetch(request).then((response) => {
