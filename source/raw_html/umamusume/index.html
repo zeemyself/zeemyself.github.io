@@ -35,6 +35,7 @@
     })();
   </script>
   <link rel="stylesheet" href="./styles.css" />
+  <script src="./config.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -126,6 +127,36 @@
         <button type="submit" class="submit-btn">Start Countdown</button>
         <p id="form-feedback" class="form-feedback" role="status" aria-live="polite"></p>
       </form>
+
+      <!-- ntfy.sh Full-TP Push Notification Strip -->
+      <div id="notify-strip" class="notify-strip">
+        <div class="notify-info">
+          <span class="notify-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+          </span>
+          <div class="notify-copy">
+            <span class="notify-title">Notify via ntfy (100/100)</span>
+            <span id="notify-status" class="notify-status">Schedules push alert on Start Countdown</span>
+          </div>
+        </div>
+        <div class="notify-actions">
+          <button id="notify-test-btn" class="notify-test-btn" type="button" hidden>Test</button>
+          <button
+            id="notify-toggle-btn"
+            class="notify-toggle-btn"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            aria-describedby="notify-status"
+          >
+            <span class="notify-dot" aria-hidden="true"></span>
+            <span id="notify-toggle-label">Off</span>
+          </button>
+        </div>
+      </div>
     </section>
   </main>
 </body>
